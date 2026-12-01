@@ -619,7 +619,7 @@ func _draw() -> void:
 	draw_circle(Vector2(554, 171), 4, GREEN)
 	var stage_label: String = "ENDLESS · %02d" % (game.stage + 1) if game.mode == "endless" else "STAGE %02d / %02d" % [game.stage + 1, Rules.STAGES.size()]
 	if game.mode == "adventure":
-		stage_label = "MAZE %02d / 07" % (game.stage + 1)
+		stage_label = "MAZE %02d / %02d" % [game.stage + 1, Rules.ADVENTURES.size()]
 	words(stage_label, Vector2(567, 176), 11, INK, true)
 	draw_board()
 	draw_sidebar()
@@ -970,19 +970,11 @@ func draw_overlay() -> void:
 			title = "A clean sweep."
 			line1 = "%d points · %d bites · one excellent snake" % [game.score, game.total_food]
 			line2 = "All 10 Endless arenas are unlocked."
-		"shield_save":
-			eyebrow = "SHIELD USED"
-			title = "A second chance."
-			line1 = "Time has stopped. Pick a safe direction to continue."
-			line2 = "Use an arrow key or WASD. R starts a new run."
 	centered(eyebrow, 356, 11, GREEN, true)
 	centered(title, 404, 37, INK, true)
 	centered(line1, 443, 16, INK)
 	centered(line2, 469, 13, MUTED)
-	if game.state != "shield_save":
-		centered("or press Enter", 577, 11, MUTED)
-	else:
-		centered("↑   ↓   ←   →", 543, 27, BLUE, true)
+	centered("or press Enter", 577, 11, MUTED)
 
 func draw_food_halo(cell: Vector2i) -> void:
 	# Reuses the shield disc (radius 31 in a 64 px image), so halos batch together.

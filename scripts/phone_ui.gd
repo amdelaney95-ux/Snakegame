@@ -8,7 +8,6 @@ var board_rect := Rect2()
 var direction_rects: Dictionary = {}
 var swipe_origins: Dictionary = {}
 const DIRECTIONS := [Vector2i.UP, Vector2i.LEFT, Vector2i.DOWN, Vector2i.RIGHT]
-const SYMBOLS := ["↑", "←", "↓", "→"]
 
 func _init(owner_ui) -> void:
 	ui = owner_ui
