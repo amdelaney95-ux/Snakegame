@@ -16,6 +16,8 @@ const BOARD := Vector2(48, 214)
 const CELL := 26.0
 const TONE_CACHE_LIMIT := 32
 const FOOD_TONE_MAX_BITES := 14
+# Wall and food sprites are rendered at 4x and mipmapped so they stay crisp when scaled.
+const SPRITE_SCALE := 4
 var game = Rules.new()
 var regular: Font
 var bold: Font
@@ -60,7 +62,8 @@ var last_state := ""
 var diagnostic_elapsed := 0.0
 var runs_started := 0
 var last_save_error := OK
-var wall_style: StyleBoxFlat
+var wall_texture: CanvasTexture
+var food_texture: CanvasTexture
 var board_dots: ImageTexture
 var segment_texture: ImageTexture
 var shield_circle: ImageTexture
@@ -79,7 +82,6 @@ func _ready() -> void:
 		regular = normal
 		bold = heavy
 	prepare_board_textures()
-	wall_style = box(Color("425660"), 4, Color("5a7078"))
 	endless_bests.resize(Rules.STAGES.size())
 	endless_bests.fill(0)
 	adventure_bests.resize(Rules.ADVENTURES.size())
@@ -717,6 +719,74 @@ func prepare_board_textures() -> void:
 	board_dots = ImageTexture.create_from_image(dots)
 	segment_texture = make_shape_texture(false)
 	shield_circle = make_shape_texture(true)
+	wall_texture = make_wall_texture()
+	food_texture = make_food_texture()
+
+static func mipmapped(image: Image) -> CanvasTexture:
+	image.generate_mipmaps()
+	var texture := CanvasTexture.new()
+	texture.diffuse_texture = ImageTexture.create_from_image(image)
+	texture.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	return texture
+
+static func paint_over(under: Color, over: Color, inside: float) -> Color:
+	# Straight-alpha "over" blend; `inside` is the signed distance inside the shape in texels.
+	var a := clampf(0.5 + inside, 0.0, 1.0) * over.a
+	var keep := under.a * (1.0 - a)
+	var total := a + keep
+	if total <= 0.0:
+		return under # Nothing painted; keep the texel's color for mipmap edges.
+	return Color((over.r * a + under.r * keep) / total, (over.g * a + under.g * keep) / total, (over.b * a + under.b * keep) / total, total)
+
+func make_food_texture() -> CanvasTexture:
+	# Body, highlight and stem as one 32 x 32 sprite centered on the cell; the old
+	# three circles and a line were four unbatched draw calls per food.
+	var ss := SPRITE_SCALE
+	var sprite := Image.create(32 * ss, 32 * ss, false, Image.FORMAT_RGBA8)
+	sprite.fill(Color(GOLD, 0.0))
+	var stem := Vector2(3, -4) / 5.0
+	# Only the area the shapes can touch: x -9..9, y -14..9 around the center.
+	for y in range(2 * ss, 25 * ss):
+		for x in range(7 * ss, 25 * ss):
+			var point := (Vector2(x, y) + Vector2(0.5, 0.5)) / ss - Vector2(16, 16)
+			var body := (8.0 - point.length()) * ss
+			var stem_area := point.x > -1.5 and point.x < 4.5 and point.y > -13.5 and point.y < -6.5
+			if body < -0.5 and not stem_area:
+				continue # Fully transparent; skipping keeps startup cheap.
+			var color := Color(GOLD, clampf(0.5 + body, 0.0, 1.0))
+			var highlight := (2.0 - point.distance_to(Vector2(-2, -2))) * ss
+			if highlight > -0.5:
+				color = paint_over(color, Color("fff0bd"), highlight)
+			if stem_area:
+				if color.a == 0.0:
+					color = Color(GREEN, 0.0) # Transparent edge color near the stem for mipmaps.
+				var along := (point - Vector2(0, -8)).dot(stem)
+				var across := absf((point - Vector2(0, -8)).dot(Vector2(-stem.y, stem.x)))
+				color = paint_over(color, GREEN, minf(1.0 - across, minf(along, 5.0 - along)) * ss)
+			sprite.set_pixel(x, y, color)
+	return mipmapped(sprite)
+
+func make_wall_texture() -> CanvasTexture:
+	# One shared wall tile. A StyleBoxFlat plus a line per wall cost two unbatched
+	# draw calls each (700+ per frame in Adventure); textured rects batch into one.
+	# Matches the old look: 22 x 22 box at (2, 2), radius 4, 1 px border, center slot.
+	var ss := SPRITE_SCALE
+	var pixels := int(CELL) * ss
+	var tile := Image.create(pixels, pixels, false, Image.FORMAT_RGBA8)
+	var fill := Color("425660")
+	var border := Color("5a7078")
+	var slot := Color("7f9399")
+	for y in range(pixels):
+		for x in range(pixels):
+			var point := (Vector2(x, y) + Vector2(0.5, 0.5)) / ss - Vector2(13, 13)
+			var q := point.abs() - Vector2(7, 7)
+			var distance := q.max(Vector2.ZERO).length() + minf(maxf(q.x, q.y), 0.0) - 4.0
+			var color := border.lerp(fill, clampf(0.5 - (distance + 1.0) * ss, 0.0, 1.0))
+			if point.x >= -5.0 and point.x < 2.0 and point.y >= -3.0 and point.y < -1.0:
+				color = slot
+			color.a = clampf(0.5 - distance * ss, 0.0, 1.0)
+			tile.set_pixel(x, y, color)
+	return mipmapped(tile)
 
 func make_shape_texture(circle: bool) -> ImageTexture:
 	var shape := Image.create(64, 64, false, Image.FORMAT_RGBA8)
@@ -737,20 +807,23 @@ func draw_board() -> void:
 	panel(Rect2(40, 206, 640, 536), Color("20333c"), 16, LINE)
 	panel(Rect2(48, 214, 624, 520), Color("13232b"), 8)
 	draw_texture(board_dots, BOARD)
+	var tile := Vector2(CELL, CELL)
 	for wall in game.walls:
-		var p := BOARD + Vector2(wall) * CELL
-		draw_style_box(wall_style, Rect2(p + Vector2(2, 2), Vector2(22, 22)))
-		draw_line(p + Vector2(8, 11), p + Vector2(15, 11), Color("7f9399"), 2.0)
+		draw_texture_rect(wall_texture, Rect2(BOARD + Vector2(wall) * CELL, tile), false)
 	if game.mode == "adventure":
 		var exit_pos: Vector2 = BOARD + Vector2(game.exit_cell) * CELL
 		panel(Rect2(exit_pos + Vector2.ONE, Vector2(24, 24)), BLUE, 4)
 		words("E", exit_pos + Vector2(7, 19), 17, BG, true)
+		# All halos first, then all bodies: two batches instead of four calls per food.
+		for cell in game.adventure_foods:
+			draw_food_halo(cell)
 		for cell in game.adventure_foods:
 			draw_food(cell)
 		for cell in game.adventure_pickups:
 			draw_pickup(cell, game.adventure_pickups[cell])
 	else:
 		if game.food.x >= 0:
+			draw_food_halo(game.food)
 			draw_food(game.food)
 		if game.pickup_kind != "":
 			draw_pickup(game.pickup, game.pickup_kind)
@@ -907,12 +980,15 @@ func draw_overlay() -> void:
 	else:
 		centered("↑   ↓   ←   →", 543, 27, BLUE, true)
 
+func draw_food_halo(cell: Vector2i) -> void:
+	# Reuses the shield disc (radius 31 in a 64 px image), so halos batch together.
+	var extent := (13.0 + sin(clock_time * 4) * 1.5) * 64.0 / 31.0
+	var center := BOARD + Vector2(cell) * CELL + Vector2.ONE * 13
+	draw_texture_rect(shield_circle, Rect2(center - Vector2.ONE * extent / 2.0, Vector2.ONE * extent), false, Color(1.0, 0.76, 0.35, 0.09))
+
 func draw_food(cell: Vector2i) -> void:
-	var p := BOARD + Vector2(cell) * CELL + Vector2.ONE * 13
-	draw_circle(p, 13.0 + sin(clock_time * 4) * 1.5, Color(1.0, 0.76, 0.35, 0.09))
-	draw_circle(p, 8, GOLD)
-	draw_circle(p + Vector2(-2, -2), 2, Color("fff0bd"))
-	draw_line(p + Vector2(0, -8), p + Vector2(3, -12), GREEN, 2.0, true)
+	var center := BOARD + Vector2(cell) * CELL + Vector2.ONE * 13
+	draw_texture_rect(food_texture, Rect2(center - Vector2(16, 16), Vector2(32, 32)), false)
 
 func draw_pickup(cell: Vector2i, kind: String) -> void:
 	var p := BOARD + Vector2(cell) * CELL + Vector2.ONE * 13
