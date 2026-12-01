@@ -62,6 +62,7 @@ var last_state := ""
 var diagnostic_elapsed := 0.0
 var runs_started := 0
 var last_save_error := OK
+var arrow_glyphs := true
 var wall_texture: CanvasTexture
 var food_texture: CanvasTexture
 var board_dots: ImageTexture
@@ -81,6 +82,9 @@ func _ready() -> void:
 		heavy.font_weight = 700
 		regular = normal
 		bold = heavy
+	# Godot's built-in web font has no arrow glyphs, and web builds have no
+	# system font fallback, so arrows would render as missing-glyph boxes.
+	arrow_glyphs = not OS.has_feature("web") or (regular.has_char(0x2191) and bold.has_char(0x2191))
 	prepare_board_textures()
 	endless_bests.resize(Rules.STAGES.size())
 	endless_bests.fill(0)
@@ -582,7 +586,7 @@ func sync_buttons() -> void:
 	pause_button.text = "Resume" if game.state == "paused" else "Pause"
 	pause_button.disabled = game.state not in ["playing", "paused"]
 	mute_button.text = "Sound off" if muted else "Sound on"
-	if OS.has_feature("web"):
+	if not arrow_glyphs:
 		for child in get_children():
 			if child is Button:
 				child.text = child.text.replace("→", "").replace("−", "-").strip_edges()
@@ -619,7 +623,7 @@ func _draw() -> void:
 	words(stage_label, Vector2(567, 176), 11, INK, true)
 	draw_board()
 	draw_sidebar()
-	words("MOVE  ↑ ↓ ← →  /  WASD", Vector2(48, 779), 13, INK, true)
+	words("MOVE  ↑ ↓ ← →  /  WASD" if arrow_glyphs else "MOVE  ARROW KEYS  /  WASD", Vector2(48, 779), 13, INK, true)
 	words("SPACE  pause     R  restart     M  sound", Vector2(325, 779), 13, MUTED)
 	if game.state != "playing":
 		draw_overlay()
@@ -864,7 +868,7 @@ func draw_sidebar() -> void:
 		words("SHIELD USED · TIME STOPPED", Vector2(741, 241), 11, BLUE, true)
 		words("A second chance.", Vector2(741, 278), 25, INK, true)
 		words("Choose a safe direction to continue.", Vector2(741, 314), 14, MUTED)
-		words("↑   ↓   ←   →    or WASD", Vector2(741, 350), 20, BLUE, true)
+		words("↑   ↓   ←   →    or WASD" if arrow_glyphs else "Arrow keys or WASD", Vector2(741, 350), 20, BLUE, true)
 		words("Trapped? Press R for a new run.", Vector2(741, 382), 12, MUTED)
 	else:
 		words("%02d" % (game.stage + 1), Vector2(741, 241), 13, GREEN, true)
