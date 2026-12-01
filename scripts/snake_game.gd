@@ -95,6 +95,9 @@ func prepare_stage() -> void:
 	walls.clear()
 	shield = false
 	last_shed_count = 0
+	# Clear the previous food first: empty_cell() excludes the current food cell, so a
+	# stale position made the first spawn depend on earlier (unseeded) state.
+	food = Vector2i(-1, -1)
 	pickup = Vector2i(-1, -1)
 	pickup_kind = ""
 	pickup_time = 0.0

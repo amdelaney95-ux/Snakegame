@@ -113,6 +113,14 @@ func _init() -> void:
 	check(game.empty_cell() == Vector2i(17, 13), "spawn finds the last free cell")
 	game.food = Vector2i(17, 13)
 	check(game.empty_cell() == Vector2i(-1, -1), "spawn reports a full board")
+	# A seeded run's first food must not depend on where the previous food was.
+	var first_spawns := {}
+	for stale in [Vector2i(-1, -1), Vector2i(10, 5), Vector2i(20, 15)]:
+		game.food = stale
+		game.rng.seed = 99
+		game.start()
+		first_spawns[game.food] = true
+	check(first_spawns.size() == 1, "seeded first spawn ignores the previous food cell")
 	game.start()
 	for stage in range(Rules.STAGES.size()):
 		game.stage = stage
