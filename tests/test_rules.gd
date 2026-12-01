@@ -101,6 +101,27 @@ func _init() -> void:
 	for kind in ["shield", "shed", "bonus", "shield"]:
 		game.spawn_power()
 		check(game.pickup_kind == kind, "updated pickup cycle: " + kind)
+	# Spawning must find the last free cell and report a completely full board.
+	game.start("endless", 0)
+	game.snake.clear()
+	for y in range(Rules.HEIGHT):
+		for x in range(Rules.WIDTH):
+			if Vector2i(x, y) != Vector2i(17, 13):
+				game.snake.append(Vector2i(x, y))
+	game.food = Vector2i(-1, -1)
+	game.pickup = Vector2i(-1, -1)
+	check(game.empty_cell() == Vector2i(17, 13), "spawn finds the last free cell")
+	game.food = Vector2i(17, 13)
+	check(game.empty_cell() == Vector2i(-1, -1), "spawn reports a full board")
+	# A seeded run's first food must not depend on where the previous food was.
+	var first_spawns := {}
+	for stale in [Vector2i(-1, -1), Vector2i(10, 5), Vector2i(20, 15)]:
+		game.food = stale
+		game.rng.seed = 99
+		game.start()
+		first_spawns[game.food] = true
+	check(first_spawns.size() == 1, "seeded first spawn ignores the previous food cell")
+	game.start()
 	for stage in range(Rules.STAGES.size()):
 		game.stage = stage
 		game.prepare_stage()
