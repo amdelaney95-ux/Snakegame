@@ -149,18 +149,18 @@ func step() -> String:
 	var growing: bool = adventure_foods.has(next) if mode == "adventure" else next == food
 	# The tail vacates its cell on a non-growing move.
 	var occupied := snake.size() if growing else snake.size() - 1
-	var hit_body := false
-	for i in range(occupied):
-		if snake[i] == next:
-			hit_body = true
+	# Native search with early exit; find() returns the first (front-most) match.
+	var body_index := snake.find(next)
+	var hit_body := body_index != -1 and body_index < occupied
 	var outside := next.x < 0 or next.x >= WIDTH or next.y < 0 or next.y >= HEIGHT
-	if outside or walls.has(next) or hit_body:
+	var hit_wall := walls.has(next)
+	if outside or hit_wall or hit_body:
 		if shield:
 			shield = false
 			turns.clear()
 			state = "shield_save"
 			return "shield"
-		crash_reason = "You hit the edge." if outside else ("You hit a wall." if walls.has(next) else "You crossed your tail.")
+		crash_reason = "You hit the edge." if outside else ("You hit a wall." if hit_wall else "You crossed your tail.")
 		state = "game_over"
 		return "crash"
 	snake.push_front(next)
@@ -223,9 +223,9 @@ func resume_from_shield(value: Vector2i) -> bool:
 	var cell := snake[0] + value
 	if cell.x < 0 or cell.x >= WIDTH or cell.y < 0 or cell.y >= HEIGHT or walls.has(cell):
 		return false
-	for i in range(snake.size() - 1):
-		if snake[i] == cell:
-			return false
+	var body_index := snake.find(cell)
+	if body_index != -1 and body_index < snake.size() - 1:
+		return false
 	direction = value
 	state = "playing"
 	return true
@@ -241,15 +241,29 @@ func spawn_power() -> void:
 	pickup_time = 14.0
 
 func empty_cell() -> Vector2i:
-	var cells: Array[Vector2i] = []
+	# Mark occupied cells once (O(cells + snake + walls)) instead of searching the
+	# snake and wall arrays for every cell, which cost O(cells * length) per spawn.
+	# Free cells are counted in the same row-major order, so seeded results match.
+	var blocked := PackedByteArray()
+	blocked.resize(WIDTH * HEIGHT)
+	blocked.fill(0)
+	for group in [snake, walls, [pickup, food]]:
+		for cell: Vector2i in group:
+			if cell.x >= 0 and cell.x < WIDTH and cell.y >= 0 and cell.y < HEIGHT:
+				blocked[cell.y * WIDTH + cell.x] = 1
+	var free_count := blocked.count(0)
+	if free_count == 0:
+		return Vector2i(-1, -1)
+	var remaining := rng.randi_range(0, free_count - 1)
+	var index := 0
 	for y in range(HEIGHT):
 		for x in range(WIDTH):
-			var cell := Vector2i(x, y)
-			if not snake.has(cell) and not walls.has(cell) and cell != pickup and cell != food:
-				cells.append(cell)
-	if cells.is_empty():
-		return Vector2i(-1, -1)
-	return cells[rng.randi_range(0, cells.size() - 1)]
+			if blocked[index] == 0:
+				if remaining == 0:
+					return Vector2i(x, y)
+				remaining -= 1
+			index += 1
+	return Vector2i(-1, -1)
 
 func prepare_adventure() -> void:
 	food = Vector2i(-1, -1)
